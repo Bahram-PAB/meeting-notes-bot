@@ -317,13 +317,26 @@ def process(f, h):
 
 def selftest():
     key = os.environ["GEMINI_API_KEY"]
-    txt, finish = g_generate([{"text": "فقط بنویس: سلام"}], key, max_tokens=200)
-    log("gemini ok | finish=", finish, "| reply_len=", len(txt))
-    log("ffmpeg:", subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True).stdout.splitlines()[0][:40])
-    r = req("GET", f"{GEMINI}/v1beta/models", headers={"x-goog-api-key": key}, params={"pageSize": 100})
-    names = sorted(m["name"].split("/")[-1] for m in r.json().get("models", [])
+    g = req("GET", f"{GEMINI}/v1beta/models", headers={"x-goog-api-key": key}, params={"pageSize": 200})
+    log("models_http", g.status_code, "" if g.status_code == 200 else g.text[:200])
+    models = g.json().get("models", []) if g.status_code == 200 else []
+    names = sorted(m["name"].split("/")[-1] for m in models
                    if "generateContent" in m.get("supportedGenerationMethods", []))
-    log("models:", ", ".join(names)[:800])
+    log("models:", ", ".join(names)[:1200])
+    skip = ("image", "tts", "live", "audio", "embedding", "native")
+    pick = next((n for n in names if n == MODEL), None) or \
+        next((n for n in names if "flash" in n and not any(s in n for s in skip)), None)
+    log("pick:", pick)
+    if pick:
+        rr = req("POST", f"{GEMINI}/v1beta/models/{pick}:generateContent",
+                 headers={"x-goog-api-key": key},
+                 json={"contents": [{"role": "user", "parts": [{"text": "فقط بنویس: سلام"}]}],
+                       "generationConfig": {"maxOutputTokens": 100, "temperature": 0}})
+        if rr.status_code == 200:
+            log("gen_http 200 finish=", rr.json()["candidates"][0].get("finishReason"))
+        else:
+            log("gen_http", rr.status_code, rr.text[:300])
+    log("ffmpeg:", subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True).stdout.splitlines()[0][:40])
 
 
 def main():
